@@ -273,7 +273,7 @@ final class Codebase
         $this->statements_provider = $providers->statements_provider;
 
         if ($config->hasUnusedCodeIgnoredFiles()) {
-            $this->file_reference_provider->setTrackUnusedCodeInPath($config->trackUnusedCodeInPath(...));
+            $this->file_reference_provider->setUnusedCodeConfig($config);
         }
 
         self::$stubbed_constants = [];

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Psalm\Internal\Provider;
 
-use Closure;
 use Psalm\CodeLocation;
 use Psalm\Codebase;
+use Psalm\Config;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
 use Psalm\Internal\Analyzer\IssueData;
 use Psalm\Internal\Codebase\Analyzer;
@@ -28,10 +28,7 @@ use function explode;
 final class FileReferenceProvider
 {
     private bool $loaded_from_cache = false;
-    /**
-     * @var null|Closure(string): bool
-     */
-    private ?Closure $track_unused_code_in_path = null;
+    private ?Config $unused_code_config = null;
     /**
      * @var array<string, string>|null
      */
@@ -180,12 +177,9 @@ final class FileReferenceProvider
     ) {
     }
 
-    /**
-     * @param null|Closure(string): bool $track_unused_code_in_path
-     */
-    public function setTrackUnusedCodeInPath(?Closure $track_unused_code_in_path): void
+    public function setUnusedCodeConfig(?Config $unused_code_config): void
     {
-        $this->track_unused_code_in_path = $track_unused_code_in_path;
+        $this->unused_code_config = $unused_code_config;
     }
 
     /**
@@ -866,7 +860,7 @@ final class FileReferenceProvider
     {
         $references = self::$method_references_to_class_properties[$property_id] ?? [];
 
-        if ($this->track_unused_code_in_path === null) {
+        if ($this->unused_code_config === null) {
             return $references;
         }
 
@@ -1295,12 +1289,12 @@ final class FileReferenceProvider
             return false;
         }
 
-        if ($this->track_unused_code_in_path === null) {
+        if ($this->unused_code_config === null) {
             return true;
         }
 
         foreach ($references as $file_path => $_) {
-            if (($this->track_unused_code_in_path)($file_path)) {
+            if ($this->unused_code_config->trackUnusedCodeInPath($file_path)) {
                 return true;
             }
         }
@@ -1317,7 +1311,7 @@ final class FileReferenceProvider
             return false;
         }
 
-        if ($this->track_unused_code_in_path === null) {
+        if ($this->unused_code_config === null) {
             return true;
         }
 
@@ -1332,7 +1326,7 @@ final class FileReferenceProvider
 
     private function isMethodTrackedForUnusedCode(string $method_id): bool
     {
-        if ($this->track_unused_code_in_path === null) {
+        if ($this->unused_code_config === null) {
             return true;
         }
 
@@ -1343,7 +1337,7 @@ final class FileReferenceProvider
             return true;
         }
 
-        return ($this->track_unused_code_in_path)($method_file_path);
+        return $this->unused_code_config->trackUnusedCodeInPath($method_file_path);
     }
 
     private function getMethodFilePath(string $method_id): ?string
