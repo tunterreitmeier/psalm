@@ -1617,6 +1617,24 @@ final class ConfigTest extends TestCase
         $this->assertSame('7.1', $cfg->getPhpVersion());
     }
 
+    public function testUnusedCodeIgnoreFiles(): void
+    {
+        $cfg = Config::loadFromXML(
+            dirname(__DIR__, 2),
+            '<?xml version="1.0"?>
+            <psalm>
+                <unusedCode>
+                    <ignoreFiles>
+                        <directory name="tests" />
+                    </ignoreFiles>
+                </unusedCode>
+            </psalm>',
+        );
+
+        $this->assertTrue($cfg->trackUnusedCodeInPath((string) realpath('src/Psalm/Type.php')));
+        $this->assertFalse($cfg->trackUnusedCodeInPath((string) realpath('tests/UnusedCodeTest.php')));
+    }
+
     public function testReadsComposerJsonForPhpVersion(): void
     {
 

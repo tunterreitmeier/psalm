@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Psalm\Internal\Provider;
 
+use Closure;
 use Psalm\CodeLocation;
 use Psalm\Codebase;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
@@ -27,6 +28,14 @@ use function explode;
 final class FileReferenceProvider
 {
     private bool $loaded_from_cache = false;
+    /**
+     * @var null|Closure(string): bool
+     */
+    private ?Closure $track_unused_code_in_path = null;
+    /**
+     * @var array<string, string>|null
+     */
+    private ?array $method_to_file = null;
 
     /**
      * A lookup table used for getting all the references to a class not inside a method
@@ -169,6 +178,14 @@ final class FileReferenceProvider
         private readonly FileProvider $file_provider,
         public ?FileReferenceCacheProvider $cache = null,
     ) {
+    }
+
+    /**
+     * @param null|Closure(string): bool $track_unused_code_in_path
+     */
+    public function setTrackUnusedCodeInPath(?Closure $track_unused_code_in_path): void
+    {
+        $this->track_unused_code_in_path = $track_unused_code_in_path;
     }
 
     /**
@@ -630,6 +647,7 @@ final class FileReferenceProvider
             }
 
             self::$analyzed_methods = $analyzed_methods;
+            $this->method_to_file = null;
 
             $issues = $this->cache->getCachedIssues();
 
@@ -814,31 +832,49 @@ final class FileReferenceProvider
 
     public function isClassMethodReferenced(string $method_id): bool
     {
-        return !empty(self::$file_references_to_class_members[$method_id])
-            || !empty(self::$method_references_to_class_members[$method_id]);
+        return $this->hasTrackedFileReference(self::$file_references_to_class_members[$method_id] ?? [])
+            || $this->hasTrackedMethodReference(self::$method_references_to_class_members[$method_id] ?? []);
     }
 
     public function isClassPropertyReferenced(string $property_id): bool
     {
-        return !empty(self::$file_references_to_class_properties[$property_id])
-            || !empty(self::$method_references_to_class_properties[$property_id]);
+        return $this->hasTrackedFileReference(self::$file_references_to_class_properties[$property_id] ?? [])
+            || $this->hasTrackedMethodReference(self::$method_references_to_class_properties[$property_id] ?? []);
     }
 
     public function isMethodReturnReferenced(string $method_id): bool
     {
-        return !empty(self::$file_references_to_method_returns[$method_id])
-            || !empty(self::$method_references_to_method_returns[$method_id]);
+        return $this->hasTrackedFileReference(self::$file_references_to_method_returns[$method_id] ?? [])
+            || $this->hasTrackedMethodReference(self::$method_references_to_method_returns[$method_id] ?? []);
     }
 
     public function isClassReferenced(string $fq_class_name_lc): bool
     {
-        return isset(self::$method_references_to_classes[$fq_class_name_lc])
-            || isset(self::$nonmethod_references_to_classes[$fq_class_name_lc]);
+        return $this->hasTrackedMethodReference(self::$method_references_to_classes[$fq_class_name_lc] ?? [])
+            || $this->hasTrackedFileReference(self::$nonmethod_references_to_classes[$fq_class_name_lc] ?? []);
     }
 
     public function isMethodParamUsed(string $method_id, int $offset): bool
     {
-        return !empty(self::$method_param_uses[$method_id][$offset]);
+        return $this->hasTrackedMethodReference(self::$method_param_uses[$method_id][$offset] ?? []);
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function getMethodReferencesToClassPropertyForUnusedCode(string $property_id): array
+    {
+        $references = self::$method_references_to_class_properties[$property_id] ?? [];
+
+        if ($this->track_unused_code_in_path === null) {
+            return $references;
+        }
+
+        return array_filter(
+            $references,
+            fn(bool $_, string $method_id): bool => $this->isMethodTrackedForUnusedCode($method_id),
+            \ARRAY_FILTER_USE_BOTH,
+        );
     }
 
     /**
@@ -1207,6 +1243,7 @@ final class FileReferenceProvider
     public function setAnalyzedMethods(array $analyzed_methods): void
     {
         self::$analyzed_methods = $analyzed_methods;
+        $this->method_to_file = null;
     }
 
     /**
@@ -1247,6 +1284,81 @@ final class FileReferenceProvider
     public function getFileMaps(): array
     {
         return self::$file_maps;
+    }
+
+    /**
+     * @param array<string, bool> $references
+     */
+    private function hasTrackedFileReference(array $references): bool
+    {
+        if ($references === []) {
+            return false;
+        }
+
+        if ($this->track_unused_code_in_path === null) {
+            return true;
+        }
+
+        foreach ($references as $file_path => $_) {
+            if (($this->track_unused_code_in_path)($file_path)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, bool> $references
+     */
+    private function hasTrackedMethodReference(array $references): bool
+    {
+        if ($references === []) {
+            return false;
+        }
+
+        if ($this->track_unused_code_in_path === null) {
+            return true;
+        }
+
+        foreach ($references as $method_id => $_) {
+            if ($this->isMethodTrackedForUnusedCode($method_id)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isMethodTrackedForUnusedCode(string $method_id): bool
+    {
+        if ($this->track_unused_code_in_path === null) {
+            return true;
+        }
+
+        $method_file_path = $this->getMethodFilePath($method_id);
+
+        if ($method_file_path === null) {
+            // Be conservative if we cannot map a method id back to a file.
+            return true;
+        }
+
+        return ($this->track_unused_code_in_path)($method_file_path);
+    }
+
+    private function getMethodFilePath(string $method_id): ?string
+    {
+        if ($this->method_to_file === null) {
+            $this->method_to_file = [];
+
+            foreach (self::$analyzed_methods as $file_path => $methods) {
+                foreach ($methods as $analyzed_method_id => $_) {
+                    $this->method_to_file[$analyzed_method_id] = $file_path;
+                }
+            }
+        }
+
+        return $this->method_to_file[$method_id] ?? null;
     }
 
     public static function clearCache(): void

@@ -272,6 +272,10 @@ final class Codebase
         $this->file_reference_provider = $providers->file_reference_provider;
         $this->statements_provider = $providers->statements_provider;
 
+        if ($config->hasUnusedCodeIgnoredFiles()) {
+            $this->file_reference_provider->setTrackUnusedCodeInPath($config->trackUnusedCodeInPath(...));
+        }
+
         self::$stubbed_constants = [];
 
         $reflection = new Reflection($providers->classlike_storage_provider, $this);

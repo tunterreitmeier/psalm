@@ -15,6 +15,7 @@ use Psalm\Internal\RuntimeCaches;
 use Psalm\IssueBuffer;
 use Psalm\Tests\Internal\Provider\FakeParserCacheProvider;
 
+use function array_map;
 use function getcwd;
 use function preg_quote;
 use function strpos;
@@ -168,6 +169,68 @@ final class UnusedCodeTest extends TestCase
         $issue = IssueBuffer::getIssuesDataForFile($file_path)[2];
         $this->assertSame('UnusedClass', $issue->type);
         $this->assertSame(10, $issue->line_from);
+    }
+
+    public function testUnusedCodeIgnoresReferencesFromConfiguredPaths(): void
+    {
+        $this->project_analyzer = new ProjectAnalyzer(
+            TestConfig::loadFromXML(
+                (string) getcwd(),
+                '<?xml version="1.0"?>
+                <psalm findUnusedCode="true">
+                    <projectFiles>
+                        <directory name="src" />
+                        <directory name="tests" />
+                    </projectFiles>
+                    <unusedCode>
+                        <ignoreFiles>
+                            <directory name="tests" />
+                        </ignoreFiles>
+                    </unusedCode>
+                </psalm>',
+            ),
+            new Providers(
+                $this->file_provider,
+                new FakeParserCacheProvider(),
+            ),
+        );
+        $this->project_analyzer->getCodebase()->reportUnusedCode();
+        $this->project_analyzer->setPhpVersion('8.0', 'tests');
+        $this->project_analyzer->getConfig()->throw_exception = false;
+
+        $source_file = self::$src_dir_path . 'Foo.php';
+        $test_file = (string) getcwd() . DIRECTORY_SEPARATOR . 'tests' . DIRECTORY_SEPARATOR . 'FooTest.php';
+
+        $this->addFile(
+            $source_file,
+            '<?php
+                final class Foo {
+                    public function prod(): void {}
+                    public function onlyForTests(): void {}
+                }
+
+                (new Foo())->prod();
+            ',
+        );
+
+        $this->addFile(
+            $test_file,
+            '<?php
+                (new Foo())->onlyForTests();
+            ',
+        );
+
+        $this->analyzeFile($source_file, new Context(), false);
+        $this->analyzeFile($test_file, new Context(), false);
+        $this->project_analyzer->consolidateAnalyzedData();
+
+        $issues = IssueBuffer::getIssuesDataForFile($source_file);
+        $issue_types = array_map(
+            static fn($issue): string => $issue->type,
+            $issues,
+        );
+
+        $this->assertContains('PossiblyUnusedMethod', $issue_types);
     }
 
     /**

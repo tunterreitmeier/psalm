@@ -2164,12 +2164,11 @@ final class ClassLikes
 
             $property_constructor_referenced = false;
             if ($property_referenced && $property_storage->visibility === ClassLikeAnalyzer::VISIBILITY_PRIVATE) {
-                $all_method_references = $this->file_reference_provider->getAllMethodReferencesToClassProperties();
+                $property_references = $this->file_reference_provider
+                    ->getMethodReferencesToClassPropertyForUnusedCode($referenced_property_name);
 
-                if (isset($all_method_references[$referenced_property_name])
-                    && count($all_method_references[$referenced_property_name]) === 1) {
+                if (count($property_references) === 1) {
                     $constructor_name = strtolower($classlike_storage->name) . '::__construct';
-                    $property_references = $all_method_references[$referenced_property_name];
 
                     $property_constructor_referenced = isset($property_references[$constructor_name])
                         && !$property_storage->is_static;

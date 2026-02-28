@@ -20,6 +20,7 @@ use Psalm\CodeLocation\Raw;
 use Psalm\Config\IssueHandler;
 use Psalm\Config\ProjectFileFilter;
 use Psalm\Config\TaintAnalysisFileFilter;
+use Psalm\Config\UnusedCodeFileFilter;
 use Psalm\Exception\ConfigException;
 use Psalm\Exception\ConfigNotFoundException;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
@@ -468,6 +469,7 @@ final class Config
     private ?IncludeCollector $include_collector = null;
 
     private ?TaintAnalysisFileFilter $taint_analysis_ignored_files = null;
+    private ?UnusedCodeFileFilter $unused_code_ignored_files = null;
 
     /**
      * @var bool whether to emit a backtrace of emitted issues to stderr
@@ -1306,6 +1308,14 @@ final class Config
             );
         }
 
+        if (isset($config_xml->unusedCode->ignoreFiles)) {
+            $config->unused_code_ignored_files = UnusedCodeFileFilter::loadFromXMLElement(
+                $config_xml->unusedCode->ignoreFiles,
+                $base_dir,
+                false,
+            );
+        }
+
         if (isset($config_xml->fileExtensions->extension)) {
             $config->file_extensions = [];
 
@@ -1876,6 +1886,17 @@ final class Config
     {
         return !$this->taint_analysis_ignored_files
             || $this->taint_analysis_ignored_files->allows($file_path);
+    }
+
+    public function hasUnusedCodeIgnoredFiles(): bool
+    {
+        return $this->unused_code_ignored_files !== null;
+    }
+
+    public function trackUnusedCodeInPath(string $file_path): bool
+    {
+        return !$this->unused_code_ignored_files
+            || $this->unused_code_ignored_files->allows($file_path);
     }
 
     public function getReportingLevelForIssue(CodeIssue $e): string
